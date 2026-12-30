@@ -1,0 +1,10 @@
+{
+  "region": "IND",
+  "version": "OB56",
+  "accounts": [
+    {
+      "uid": "YOUR_TEST_UID",
+      "password": "YOUR_TEST_PASSWORD"
+    }
+  ]
+}
