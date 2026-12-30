@@ -1,21 +1,45 @@
 const SERVER_URL = 'https://scaling-happiness-5vgx5j5q56gw2v67g-5000.app.github.dev';
 const socket = io(SERVER_URL);
 
+const loginScreen = document.getElementById('login-screen');
+const loginNameInput = document.getElementById('login-name-input');
+const loginBtn = document.getElementById('login-btn');
+const logoutBtn = document.getElementById('logout-btn');
+
 const chatBox = document.getElementById('chat-box');
 const msgInput = document.getElementById('msg-input');
 const sendBtn = document.getElementById('send-btn');
 const onlineCount = document.getElementById('online-count');
 
 const ROOM = 'general';
+let username = localStorage.getItem('wa_username') || '';
 
-// User ka naam poochein (ya localStorage se lein)
-let username = localStorage.getItem('wa_username');
-if (!username) {
-    username = prompt('Apna naam likhein:') || 'User_' + Math.floor(Math.random() * 1000);
+function startChat(name) {
+    username = name.trim();
+    if (!username) return;
     localStorage.setItem('wa_username', username);
+    loginScreen.classList.add('hidden');
+
+    socket.emit('user-join', username);
+    socket.emit('join-room', ROOM);
+    loadMessages();
 }
 
-// Message bubble screen par dikhane ka function
+// Agar pehle se naam saved hai to seedha chat khol dein
+if (username) {
+    startChat(username);
+}
+
+loginBtn.addEventListener('click', () => startChat(loginNameInput.value));
+loginNameInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') startChat(loginNameInput.value);
+});
+
+logoutBtn.addEventListener('click', () => {
+    localStorage.removeItem('wa_username');
+    location.reload();
+});
+
 function addMessage(msg) {
     const isMe = msg.sender === username;
     const wrapper = document.createElement('div');
@@ -37,7 +61,6 @@ function addMessage(msg) {
     chatBox.scrollTop = chatBox.scrollHeight;
 }
 
-// Purane messages server se load karein
 async function loadMessages() {
     try {
         const res = await fetch(`${SERVER_URL}/api/messages/${ROOM}`);
@@ -51,10 +74,9 @@ async function loadMessages() {
     }
 }
 
-// Message bhejne ka function
 function sendMessage() {
     const text = msgInput.value.trim();
-    if (!text) return;
+    if (!text || !username) return;
 
     socket.emit('send-message', {
         room: ROOM,
@@ -66,17 +88,17 @@ function sendMessage() {
     msgInput.focus();
 }
 
-// Events
 sendBtn.addEventListener('click', sendMessage);
 msgInput.addEventListener('keypress', (e) => {
     if (e.key === 'Enter') sendMessage();
 });
 
-// Socket.io connection & events
 socket.on('connect', () => {
-    socket.emit('user-join', username);
-    socket.emit('join-room', ROOM);
-    loadMessages();
+    if (username) {
+        socket.emit('user-join', username);
+        socket.emit('join-room', ROOM);
+        loadMessages();
+    }
 });
 
 socket.on('online-users', (users) => {
