@@ -1,123 +1,92 @@
 const SERVER_URL = 'https://scaling-happiness-5vgx5j5q56gw2v67g-5000.app.github.dev';
 const socket = io(SERVER_URL);
 
-let currentUser = localStorage.getItem(STORAGE_KEYS.USER) || '';
-let currentRoomId = 'public-room';
+const chatBox = document.getElementById('chat-box');
+const msgInput = document.getElementById('msg-input');
+const sendBtn = document.getElementById('send-btn');
+const onlineCount = document.getElementById('online-count');
 
-function init() {
-    if (currentUser) {
-        showChat();
-    }
+const ROOM = 'general';
+
+// User ka naam poochein (ya localStorage se lein)
+let username = localStorage.getItem('wa_username');
+if (!username) {
+    username = prompt('Apna naam likhein:') || 'User_' + Math.floor(Math.random() * 1000);
+    localStorage.setItem('wa_username', username);
 }
 
-function handleLogin() {
-    const input = document.getElementById('usernameInput');
-    const name = input.value.trim();
-    if (!name) return;
-
-    currentUser = name;
-    localStorage.setItem(STORAGE_KEYS.USER, currentUser);
-    showChat();
-}
-
-function showChat() {
-    document.getElementById('authBox').classList.add('hidden');
-    document.getElementById('appContainer').classList.remove('hidden');
-    document.getElementById('myProfile').textContent = currentUser;
-    document.getElementById('myAvatar').textContent = currentUser[0];
-
-    socket.emit('user-join', currentUser);
-    renderContacts();
-    switchRoom(currentRoomId);
-}
-
-function goBackToChats() {
-    document.getElementById('sidebarPane').classList.remove('hidden');
-}
-
-async function loadMessages() {
-    const pane = document.getElementById('messagePane');
-    pane.innerHTML = '';
-
-    try {
-        const res = await fetch(`${SERVER_URL}/api/messages/${currentRoomId}`);
-        const json = await res.json();
-        if (json.success && Array.isArray(json.data)) {
-            json.data.forEach((m) => {
-                renderBubble({
-                    roomId: m.room,
-                    user: m.sender,
-                    text: m.text,
-                    time: m.time
-                });
-            });
-            pane.scrollTop = pane.scrollHeight;
-            return;
-        }
-    } catch (err) {
-        console.warn('Server fetch fallback to local:', err);
-    }
-
-    const messages = getRoomMessages(currentRoomId);
-    messages.forEach(renderBubble);
-    pane.scrollTop = pane.scrollHeight;
-}
-
-function sendMessage(e) {
-    e.preventDefault();
-    const input = document.getElementById('msgInput');
-    const text = input.value.trim();
-    if (!text || !currentUser) return;
-
-    socket.emit('send-message', {
-        room: currentRoomId,
-        sender: currentUser,
-        text: text
-    });
-
-    input.value = '';
-}
-
-function renderBubble(msg) {
-    const pane = document.getElementById('messagePane');
-    const isMe = msg.user === currentUser;
+// Message bubble screen par dikhane ka function
+function addMessage(msg) {
+    const isMe = msg.sender === username;
+    const wrapper = document.createElement('div');
+    wrapper.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'}`;
 
     const bubble = document.createElement('div');
-    bubble.className = `chat-bubble p-2 px-3 rounded-lg max-w-[75%] text-sm relative break-words ${
-        isMe ? 'bg-[#005c4b] self-end' : 'bg-[#202c33] self-start'
+    bubble.className = `max-w-[75%] px-3 py-2 rounded-lg shadow text-sm break-words ${
+        isMe ? 'bg-[#dcf8c6] text-gray-900' : 'bg-white text-gray-900'
     }`;
 
     bubble.innerHTML = `
-        ${!isMe ? `<div class="text-[11px] font-semibold text-[#00a884] mb-0.5 capitalize">${msg.user}</div>` : ''}
+        ${!isMe ? `<div class="text-xs font-bold text-emerald-700 mb-0.5">${msg.sender}</div>` : ''}
         <div>${msg.text}</div>
-        <div class="text-[9px] text-[#8696a0] text-right mt-1">${msg.time}</div>
+        <div class="text-[10px] text-gray-500 text-right mt-1">${msg.time || ''}</div>
     `;
 
-    pane.appendChild(bubble);
+    wrapper.appendChild(bubble);
+    chatBox.appendChild(wrapper);
+    chatBox.scrollTop = chatBox.scrollHeight;
 }
 
-socket.on('receive-message', (data) => {
-    if (data.room === currentRoomId) {
-        renderBubble({
-            roomId: data.room,
-            user: data.sender,
-            text: data.text,
-            time: data.time
-        });
-        const pane = document.getElementById('messagePane');
-        pane.scrollTop = pane.scrollHeight;
+// Purane messages server se load karein
+async function loadMessages() {
+    try {
+        const res = await fetch(`${SERVER_URL}/api/messages/${ROOM}`);
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data)) {
+            chatBox.innerHTML = '';
+            json.data.forEach(addMessage);
+        }
+    } catch (err) {
+        console.log('Messages load nahi ho sake:', err);
+    }
+}
+
+// Message bhejne ka function
+function sendMessage() {
+    const text = msgInput.value.trim();
+    if (!text) return;
+
+    socket.emit('send-message', {
+        room: ROOM,
+        sender: username,
+        text: text
+    });
+
+    msgInput.value = '';
+    msgInput.focus();
+}
+
+// Events
+sendBtn.addEventListener('click', sendMessage);
+msgInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') sendMessage();
+});
+
+// Socket.io connection & events
+socket.on('connect', () => {
+    socket.emit('user-join', username);
+    socket.emit('join-room', ROOM);
+    loadMessages();
+});
+
+socket.on('online-users', (users) => {
+    if (onlineCount) {
+        onlineCount.textContent = Array.isArray(users) ? users.length : 0;
     }
 });
 
-const _origSwitchRoom = typeof switchRoom === 'function' ? switchRoom : null;
-if (_origSwitchRoom) {
-    window.switchRoom = function(roomId) {
-        currentRoomId = roomId;
-        socket.emit('join-room', roomId);
-        _origSwitchRoom(roomId);
-    };
-} else {
-    socket.emit('join-room', currentRoomId);
-}
-
-window.onload = init;
+socket.on('receive-message', (data) => {
+    if (!data.room || data.room === ROOM) {
+        addMessage(data);
+    }
+});
