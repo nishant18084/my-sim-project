@@ -1,139 +1,123 @@
+const SERVER_URL = 'https://scaling-happiness-5vgx5j5q56gw2v67g-5000.app.github.dev';
+const socket = io(SERVER_URL);
+
 let currentUser = localStorage.getItem(STORAGE_KEYS.USER) || '';
 let currentRoomId = 'public-room';
-const syncChannel = new BroadcastChannel('wa_tab_sync');
 
 function init() {
-  if (currentUser) {
-    showChat();
-  }
+    if (currentUser) {
+        showChat();
+    }
 }
 
 function handleLogin() {
-  const input = document.getElementById('usernameInput');
-  const name = input.value.trim();
-  if (!name) return;
+    const input = document.getElementById('usernameInput');
+    const name = input.value.trim();
+    if (!name) return;
 
-  currentUser = name;
-  localStorage.setItem(STORAGE_KEYS.USER, currentUser);
-  showChat();
+    currentUser = name;
+    localStorage.setItem(STORAGE_KEYS.USER, currentUser);
+    showChat();
 }
 
 function showChat() {
-  document.getElementById('authBox').classList.add('hidden');
-  document.getElementById('appContainer').classList.remove('hidden');
-  document.getElementById('myProfile').textContent = currentUser;
-  document.getElementById('myAvatar').textContent = currentUser[0];
-  
-  renderContacts();
-  switchRoom(currentRoomId);
-}
+    document.getElementById('authBox').classList.add('hidden');
+    document.getElementById('appContainer').classList.remove('hidden');
+    document.getElementById('myProfile').textContent = currentUser;
+    document.getElementById('myAvatar').textContent = currentUser[0];
 
-function handleLogout() {
-  localStorage.removeItem(STORAGE_KEYS.USER);
-  location.reload();
-}
-
-function renderContacts() {
-  const container = document.getElementById('contactsContainer');
-  container.innerHTML = '';
-
-  DEFAULT_ROOMS.forEach((room) => {
-    const isSelected = room.id === currentRoomId;
-    const div = document.createElement('div');
-    div.className = `p-3 cursor-pointer flex items-center gap-3 transition ${isSelected ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'}`;
-    div.innerHTML = `
-      <div class="w-12 h-12 rounded-full bg-[#00a884] flex items-center justify-center text-white font-bold text-lg">
-        ${room.tag}
-      </div>
-      <div class="flex-1">
-        <div class="flex justify-between items-baseline">
-          <span class="font-semibold text-sm">${room.name}</span>
-        </div>
-        <p class="text-xs text-[#8696a0] truncate mt-0.5">${room.subtitle}</p>
-      </div>
-    `;
-    div.onclick = () => switchRoom(room.id);
-    container.appendChild(div);
-  });
-}
-
-function switchRoom(roomId) {
-  currentRoomId = roomId;
-  const roomInfo = DEFAULT_ROOMS.find(r => r.id === roomId);
-  document.getElementById('activeChatTitle').textContent = roomInfo.name;
-  document.getElementById('chatAvatar').textContent = roomInfo.tag;
-  
-  // Mobile screen par chat select karte hi contact list hide karein
-  if (window.innerWidth < 768) {
-    document.getElementById('sidebarPane').classList.add('hidden');
-  }
-
-  renderContacts();
-  loadMessages();
-  document.getElementById('msgInput').focus();
+    socket.emit('user-join', currentUser);
+    renderContacts();
+    switchRoom(currentRoomId);
 }
 
 function goBackToChats() {
-  // Mobile par wapas contacts list dikhane ke liye
-  document.getElementById('sidebarPane').classList.remove('hidden');
+    document.getElementById('sidebarPane').classList.remove('hidden');
 }
 
-function loadMessages() {
-  const pane = document.getElementById('messagePane');
-  pane.innerHTML = '';
-  const messages = getRoomMessages(currentRoomId);
-  messages.forEach(renderBubble);
-  pane.scrollTop = pane.scrollHeight;
+async function loadMessages() {
+    const pane = document.getElementById('messagePane');
+    pane.innerHTML = '';
+
+    try {
+        const res = await fetch(`${SERVER_URL}/api/messages/${currentRoomId}`);
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data)) {
+            json.data.forEach((m) => {
+                renderBubble({
+                    roomId: m.room,
+                    user: m.sender,
+                    text: m.text,
+                    time: m.time
+                });
+            });
+            pane.scrollTop = pane.scrollHeight;
+            return;
+        }
+    } catch (err) {
+        console.warn('Server fetch fallback to local:', err);
+    }
+
+    const messages = getRoomMessages(currentRoomId);
+    messages.forEach(renderBubble);
+    pane.scrollTop = pane.scrollHeight;
 }
 
 function sendMessage(e) {
-  e.preventDefault();
-  const input = document.getElementById('msgInput');
-  const text = input.value.trim();
-  if (!text || !currentUser) return;
+    e.preventDefault();
+    const input = document.getElementById('msgInput');
+    const text = input.value.trim();
+    if (!text || !currentUser) return;
 
-  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const messageData = {
-    roomId: currentRoomId,
-    user: currentUser,
-    text: text,
-    time: time,
-    timestamp: Date.now()
-  };
+    socket.emit('send-message', {
+        room: currentRoomId,
+        sender: currentUser,
+        text: text
+    });
 
-  saveRoomMessage(currentRoomId, messageData);
-  syncChannel.postMessage(messageData);
-
-  renderBubble(messageData);
-  input.value = '';
-  const pane = document.getElementById('messagePane');
-  pane.scrollTop = pane.scrollHeight;
+    input.value = '';
 }
 
 function renderBubble(msg) {
-  const pane = document.getElementById('messagePane');
-  const isMe = msg.user === currentUser;
+    const pane = document.getElementById('messagePane');
+    const isMe = msg.user === currentUser;
 
-  const bubble = document.createElement('div');
-  bubble.className = `chat-bubble p-2 px-3 rounded-lg max-w-[75%] text-sm relative break-words ${
-    isMe ? 'bg-[#005c4b] self-end' : 'bg-[#202c33] self-start'
-  }`;
+    const bubble = document.createElement('div');
+    bubble.className = `chat-bubble p-2 px-3 rounded-lg max-w-[75%] text-sm relative break-words ${
+        isMe ? 'bg-[#005c4b] self-end' : 'bg-[#202c33] self-start'
+    }`;
 
-  bubble.innerHTML = `
-    ${!isMe ? `<div class="text-[11px] font-semibold text-[#00a884] mb-0.5 capitalize">${msg.user}</div>` : ''}
-    <div>${msg.text}</div>
-    <div class="text-[9px] text-[#8696a0] text-right mt-1">${msg.time}</div>
-  `;
+    bubble.innerHTML = `
+        ${!isMe ? `<div class="text-[11px] font-semibold text-[#00a884] mb-0.5 capitalize">${msg.user}</div>` : ''}
+        <div>${msg.text}</div>
+        <div class="text-[9px] text-[#8696a0] text-right mt-1">${msg.time}</div>
+    `;
 
-  pane.appendChild(bubble);
+    pane.appendChild(bubble);
 }
 
-syncChannel.onmessage = (event) => {
-  if (event.data.roomId === currentRoomId) {
-    renderBubble(event.data);
-    const pane = document.getElementById('messagePane');
-    pane.scrollTop = pane.scrollHeight;
-  }
-};
+socket.on('receive-message', (data) => {
+    if (data.room === currentRoomId) {
+        renderBubble({
+            roomId: data.room,
+            user: data.sender,
+            text: data.text,
+            time: data.time
+        });
+        const pane = document.getElementById('messagePane');
+        pane.scrollTop = pane.scrollHeight;
+    }
+});
+
+const _origSwitchRoom = typeof switchRoom === 'function' ? switchRoom : null;
+if (_origSwitchRoom) {
+    window.switchRoom = function(roomId) {
+        currentRoomId = roomId;
+        socket.emit('join-room', roomId);
+        _origSwitchRoom(roomId);
+    };
+} else {
+    socket.emit('join-room', currentRoomId);
+}
 
 window.onload = init;
