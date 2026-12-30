@@ -1,5 +1,7 @@
 import socket
-import json
+import sys
+sys.path.insert(0, "Pb2")
+import guild_pb2
 
 HOST = "127.0.0.1"
 PORT = 9090
@@ -9,7 +11,7 @@ def start_server():
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((HOST, PORT))
     server.listen(1)
-    print(f"[Mock Server] Listening on {HOST}:{PORT} ...")
+    print(f"[Mock Server] Listening on {HOST}:{PORT} (Protobuf Mode)...")
 
     conn, addr = server.accept()
     print(f"[Mock Server] Bot connected from {addr}")
@@ -21,15 +23,16 @@ def start_server():
                 print("[Mock Server] Bot disconnected.")
                 break
 
-            decoded = data.decode("utf-8", errors="ignore")
-            print(f"[Mock Server RX] {len(data)} bytes: {decoded}")
+            req = guild_pb2.GuildRequest()
+            req.ParseFromString(data)
+            print(f"[Mock Server RX] {len(data)} binary bytes -> action={req.action}, uid={req.uid}, region={req.region}, version={req.version}")
 
-            reply = json.dumps({
-                "status": "ok",
-                "message": "Guild test packet received!",
-                "version": "OB56"
-            }).encode("utf-8")
-            conn.sendall(reply)
+            reply = guild_pb2.GuildResponse(
+                status="ok",
+                message="Protobuf guild packet received!",
+                version="OB56"
+            )
+            conn.sendall(reply.SerializeToString())
     finally:
         conn.close()
         server.close()
