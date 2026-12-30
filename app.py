@@ -1,6 +1,8 @@
 import json
 import socket
-import threading
+import sys
+sys.path.insert(0, "Pb2")
+import guild_pb2
 from APIS.guild_api import GuildAPI
 
 def load_config():
@@ -27,19 +29,22 @@ class GuildTCPBot:
         if self.sock and self.running:
             self.sock.sendall(payload)
 
-    def listen(self):
-        while self.running:
-            try:
-                data = self.sock.recv(4096)
-                if not data:
-                    print("[!] Connection closed by server")
-                    break
-                print(f"[RX] Received {len(data)} bytes: {data.hex()[:60]}...")
-            except socket.timeout:
-                continue
-            except Exception as e:
-                print(f"[!] Error: {e}")
-                break
+    def send_guild_request(self, action: str, uid: str, region: str):
+        req = guild_pb2.GuildRequest(
+            action=action,
+            uid=uid,
+            region=region,
+            version=self.version
+        )
+        data = req.SerializeToString()
+        print(f"[Bot TX] {len(data)} bytes: {data.hex()}")
+        self.send_packet(data)
+
+    def receive_guild_response(self):
+        raw = self.sock.recv(4096)
+        resp = guild_pb2.GuildResponse()
+        resp.ParseFromString(raw)
+        return resp
 
     def close(self):
         self.running = False
@@ -47,7 +52,15 @@ class GuildTCPBot:
             self.sock.close()
 
 if __name__ == "__main__":
-    config = load_config()
-    print(f"=== Guild TCP Bot ({config['version']}) ===")
-    print("Loaded region:", config["region"])
-    print("Template ready! Replace host/port with your test TCP server to connect.")
+    cfg = load_config()
+    print(f"=== Guild TCP Bot ({cfg['version']}) ===")
+    bot = GuildTCPBot("127.0.0.1", 9090, cfg["version"])
+    try:
+        bot.connect()
+        bot.send_guild_request("guild_login_test", cfg["accounts"][0]["uid"], cfg["region"])
+        resp = bot.receive_guild_response()
+        print(f"[Bot RX] status={resp.status}, message={resp.message}, version={resp.version}")
+    except ConnectionRefusedError:
+        print("[!] Server nahi chal raha. Pehle `python mock_server.py` start karein.")
+    finally:
+        bot.close()
